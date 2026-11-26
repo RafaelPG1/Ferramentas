@@ -1,0 +1,9 @@
+# Interface + legendador (as versões mínimas vêm da própria habilidade).
+# Instalar:  python main.py --instalar   (ou dois cliques em instalar.bat)
+-r habilidades/legendador/requirements.txt
+PySide6-Essentials==6.12.0
+ffsubsync>=0.5.1             # sincronizar legenda com a fala do vídeo (MIT)
+pymupdf>=1.24                # ler PDF (busca nos arquivos, audiolivro)
+sounddevice>=0.4.6           # microfone (ditado)
+send2trash>=1.8              # mandar para a Lixeira (lixo de projetos)
+opendataloader-pdf>=2.5      # opcional: leitor de PDF melhor no audiolivro; só funciona com Java 11+ instalado

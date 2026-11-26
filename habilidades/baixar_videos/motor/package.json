@@ -1,0 +1,16 @@
+{
+  "name": "baixar-videos-motor",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Motor sem interface do baixador de vídeos (yt-dlp + FFmpeg) usado pela habilidade baixar_videos da Lumi. Só é preciso instalar estas dependências para RECOMPILAR o motor; em uso, só roda dist/baixar-videos-motor.mjs.",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./tools/node-test/register.mjs --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "zod": "4.6.7"
+  }
+}

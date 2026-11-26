@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+habilidades/*/bin/
+habilidades/*/saida/
+habilidades/*/logs/
+habilidades/*/cache/
+habilidades/legendador/modelos/
+habilidades/legendador/saida/
+habilidades/legendador/entrada/
+habilidades/legendador/.trabalho/
+habilidades/legendador/_temp/
+habilidades/legendador/estilo_legenda.json
+habilidades/legendador/trabalho/

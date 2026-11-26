@@ -1,0 +1,13 @@
+.venv/
+models/
+bin/
+trabalho/
+entrada/
+saida/
+logs/
+__pycache__/
+*.pyc
+.pytest_cache/
+estilo_legenda.json
+*.part
+.env

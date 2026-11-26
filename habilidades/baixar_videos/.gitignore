@@ -1,0 +1,8 @@
+# gerado/instalado em tempo de execução: não vai para o git nem para o ZIP
+bin/
+node_modules/
+saida/
+logs/
+motor/node_modules/
+__pycache__/
+*.pyc

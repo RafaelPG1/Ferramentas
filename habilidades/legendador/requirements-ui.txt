@@ -1,0 +1,4 @@
+# Motor + modo online + voz Kokoro + interface temporária (PySide6). A habilidade da Lumi NÃO precisa disto.
+-r requirements-online.txt
+-r requirements-kokoro.txt
+PySide6-Essentials==6.12.0

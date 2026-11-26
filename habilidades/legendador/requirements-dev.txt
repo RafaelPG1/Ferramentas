@@ -1,0 +1,5 @@
+# Desenvolvimento: testes e auditoria.
+-r requirements-ui.txt
+pytest==9.1.1
+pyflakes==4.1.0
+pip-audit

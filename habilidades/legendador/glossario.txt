@@ -1,0 +1,20 @@
+# Glossário (opcional). Uma regra por linha: termo no idioma original=termo em português
+# É aplicado ao texto transcrito ANTES da tradução. Edite à vontade; o efeito é "melhor esforço",
+# então sempre revise a tradução na tela de revisão.
+无人机=drone
+穿越机=drone FPV
+电调=ESC
+飞控=controladora de voo
+机架=estrutura (frame)
+机臂=braço
+螺旋桨=hélice
+无刷电机=motor brushless
+电机=motor
+电池=bateria
+遥控器=rádio controle
+接收机=receptor
+图传=transmissor de vídeo
+螺丝刀=chave de fenda
+螺丝=parafuso
+焊接=solda
+烙铁=ferro de solda

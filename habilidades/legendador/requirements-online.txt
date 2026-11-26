@@ -1,0 +1,7 @@
+# OPCIONAL: só para o modo online (o texto falado vai ao Google Tradutor e/ou à voz da Microsoft). A Lumi só usa
+# esse modo se o usuário autorizar na tela. Instalar:  .venv\Scripts\python -m pip install -r requirements-online.txt
+# Auditoria: pip-audit lista PYSEC-2022-252 (sequestro da conta do deep-translator no PyPI em 2022) SEM faixa de versões
+# nem versão corrigida; o conteúdo da 1.11.4 foi inspecionado (docs/SEGURANCA.md). Por isso fica fora do padrão.
+-r requirements.txt
+deep-translator==1.11.4
+edge-tts==7.3.1

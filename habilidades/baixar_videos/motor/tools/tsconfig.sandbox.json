@@ -1,0 +1,16 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"typeRoots": ["/opt/npm-tools/node_modules/@types"],
+		"paths": {
+			"@core/*": ["../src/core/*"],
+			"@shared/*": ["../src/shared/*"],
+			"yt-dlp-bridge": ["../vendor/yt-dlp-bridge/src/index.ts"],
+			"yt-dlp-bridge/*": ["../vendor/yt-dlp-bridge/src/*.ts"],
+			"ytdlp-errors": ["../vendor/ytdlp-errors/src/index.ts"],
+			"zod": ["/opt/npm-tools/node_modules/zod/v4/index.d.ts"]
+		}
+	},
+	"include": ["../src", "../tests", "shims.d.ts"],
+	"exclude": ["../vendor/*/tests"]
+}

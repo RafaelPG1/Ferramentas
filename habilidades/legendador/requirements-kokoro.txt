@@ -1,0 +1,7 @@
+# OPCIONAL: só para a voz KOKORO (local, mais natural e mais lenta que a Piper). O modelo e as vozes (~120 MB) NÃO vêm
+# aqui: a Lumi os baixa depois de mostrar o tamanho e receber autorização na tela (conferidos por SHA-256).
+# Instalar:  .\instalar.ps1 -Kokoro     (ou:  .venv\Scripts\python -m pip install -r requirements-kokoro.txt -c constraints.txt)
+# Fora do padrão de propósito: não foi testado no Windows e não deve poder quebrar a instalação básica.
+# kokoro-onnx 0.6.1 (publicado em 2026-08-19) traz espeakng-loader, phonemizer, onnxruntime e numpy.
+-r requirements.txt
+kokoro-onnx==0.6.1

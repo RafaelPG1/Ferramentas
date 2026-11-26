@@ -1,0 +1,4 @@
+# OPCIONAL: modo online (texto vai ao Google Tradutor / voz da Microsoft) e voz Kokoro (mais natural).
+-r requirements.txt
+-r habilidades/legendador/requirements-online.txt
+-r habilidades/legendador/requirements-kokoro.txt
