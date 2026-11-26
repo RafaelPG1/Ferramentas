@@ -91,3 +91,66 @@ def test_pagina_exige_area_marcada_e_salva(jan, tmp_path):
     jan.ct_tela.itens.append((QRect(0, 0, 50, 50), "tarja"))
     jan._ct_salvar()
     assert (tmp_path / "p_censurado.png").exists() and "Salvo" in jan.rotulo.text()
+
+
+def _tela(w=200, h=100):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    t = censurar.Tela()
+    t.setFixedSize(400, 300)                              # escala 2; imagem centrada: 50 px de sobra em cima e embaixo
+    t.definir(_img(w, h))
+    t.show()
+    return t
+
+
+def _arrastar(t, de, ate, mods=Qt.NoModifier):
+    QTest.mousePress(t, Qt.LeftButton, mods, QPoint(*de))
+    QTest.mouseMove(t, QPoint(*ate))
+    QTest.mouseRelease(t, Qt.LeftButton, mods, QPoint(*ate))
+
+
+def test_selecionar_e_mover_area():
+    t = _tela()
+    _arrastar(t, (20, 70), (100, 130))                    # cria (10,10,41,31)
+    assert t.sel == 0
+    _arrastar(t, (60, 100), (80, 100))                    # clica DENTRO da área e arrasta 20 px na tela = 10 na imagem
+    assert len(t.itens) == 1 and t.itens[0][0] == QRect(20, 10, 41, 31)
+    t.desfazer()                                          # desfaz só o movimento
+    assert t.itens[0][0] == QRect(10, 10, 41, 31)
+    _arrastar(t, (60, 100), (600, 100))                   # arrastar para fora da imagem: fica presa na borda
+    assert t.itens[0][0].right() == 199 and t.itens[0][0].width() == 41
+
+
+def test_redimensionar_pelas_alcas_e_limites():
+    t = _tela()
+    _arrastar(t, (20, 70), (100, 130))
+    rt = t._na_tela(t.itens[0][0])
+    _arrastar(t, (rt.right(), rt.bottom()), (140, 150))   # alça inferior direita → (70, 50) na imagem
+    assert t.itens[0][0] == QRect(10, 10, 61, 41)
+    rt = t._na_tela(t.itens[0][0])
+    _arrastar(t, (rt.left(), rt.center().y()), (900, rt.center().y()))      # alça esquerda puxada além do outro lado: respeita o mínimo
+    assert t.itens[0][0].width() == censurar.MINIMO and t.itens[0][0].right() == 70
+    assert censurar.redimensionar(QRect(10, 10, 20, 20), "tl", QPoint(-50, -50), QRect(0, 0, 100, 100)).topLeft() == QPoint(0, 0)
+
+
+def test_clique_no_vazio_deseleciona_e_shift_cria_por_cima():
+    t = _tela()
+    _arrastar(t, (20, 70), (100, 130))
+    QTest.mouseClick(t, Qt.LeftButton, Qt.NoModifier, QPoint(300, 250))
+    assert t.sel is None and len(t.itens) == 1
+    _arrastar(t, (40, 90), (80, 120), Qt.ShiftModifier)  # começa dentro da área existente, mas com Shift vira área nova
+    assert len(t.itens) == 2
+
+
+def test_delete_apaga_e_modo_vale_para_a_selecionada():
+    t = _tela()
+    _arrastar(t, (20, 70), (100, 130))
+    t.trocar_modo("borrar")
+    assert t.itens[0][1] == "borrar"
+    t.setFocus()
+    QTest.keyClick(t, Qt.Key_Right)
+    assert t.itens[0][0].left() == 11
+    QTest.keyClick(t, Qt.Key_Delete)
+    assert t.itens == [] and t.sel is None
+    t.desfazer()
+    assert len(t.itens) == 1                              # apagar também se desfaz

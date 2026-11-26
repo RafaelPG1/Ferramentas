@@ -117,13 +117,13 @@ class PaginasDev:
         self.ct_origem = None
         self.ct_tela = censurar.Tela()
         self.ct_modo = J.combo(censurar.MODOS, "tarja")
-        self.ct_modo.currentIndexChanged.connect(lambda _i: setattr(self.ct_tela, "modo", self.ct_modo.currentData()))
+        self.ct_modo.currentIndexChanged.connect(lambda _i: self.ct_tela.trocar_modo(self.ct_modo.currentData()))   # vale para as próximas áreas e para a selecionada
         self.ct_dica = _dica("Abra uma imagem ou cole um print, depois arraste o mouse sobre o que precisa sumir.")
         self.ct_tela.mudou.connect(self._ct_atualizar)
         barra = QWidget()
         h = QHBoxLayout(barra)
         h.setContentsMargins(0, 0, 0, 0)
-        for rot, fn in (("Abrir imagem…", self._ct_abrir), ("Colar (Ctrl+V)", self._ct_colar), ("Desfazer (Ctrl+Z)", self.ct_tela.desfazer), ("Limpar tudo", self.ct_tela.limpar)):
+        for rot, fn in (("Abrir imagem…", self._ct_abrir), ("Colar (Ctrl+V)", self._ct_colar), ("Desfazer (Ctrl+Z)", self.ct_tela.desfazer), ("Apagar área", self.ct_tela.apagar_selecionada), ("Limpar tudo", self.ct_tela.limpar)):
             h.addWidget(self._botao(rot, fn, principal=False))
         h.addWidget(self.ct_modo, 1)
         w = self._coluna(barra, self.ct_dica, self.ct_tela)
@@ -136,9 +136,15 @@ class PaginasDev:
         self.pilha.addWidget(J.Pagina("Censurar print", "Cobre senhas, chaves, e-mails e nomes de um print antes de você compartilhar.", w, rodape=acao, icone="cadeado"))
 
     def _ct_atualizar(self):
+        t = self.ct_tela
+        if t.sel is not None:                                       # a lista de modos mostra o modo da área selecionada
+            self.ct_modo.blockSignals(True)
+            self.ct_modo.setCurrentIndex(max(0, self.ct_modo.findData(t.itens[t.sel][1])))
+            self.ct_modo.blockSignals(False)
         n = len(self.ct_tela.itens)
-        self.ct_dica.setText(f"{n} área(s) coberta(s). Arraste de novo para cobrir mais; Ctrl+Z desfaz a última." if self.ct_tela.img is not None
-                             else "Abra uma imagem ou cole um print, depois arraste o mouse sobre o que precisa sumir.")
+        self.ct_dica.setText((f"{n} área(s). " + ("Área selecionada: arraste para mover, puxe os quadradinhos para mudar o tamanho, setas ajustam 1 px, Delete apaga. O modo da lista vale para ela."
+                                                  if self.ct_tela.sel is not None else "Clique numa área para mover ou redimensionar; arraste no vazio para cobrir mais; Shift+arrastar cria por cima de outra."))
+                             if self.ct_tela.img is not None else "Abra uma imagem ou cole um print, depois arraste o mouse sobre o que precisa sumir.")
 
     def _ct_carregar(self, img, origem):
         self.ct_origem = origem
