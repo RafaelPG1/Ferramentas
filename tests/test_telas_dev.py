@@ -235,3 +235,45 @@ def test_buscar_durante_indexacao_fica_na_fila(jan, tmp_path):
     jan._bs_buscar()                               # clicou em Buscar com a indexação ainda rodando: não recusa, enfileira
     _fim(jan)
     assert jan.bs_tab.rowCount() == 1
+
+
+def test_tela_segredos_ignorar_e_esquecer(jan, tmp_path):
+    (tmp_path / "a.py").write_text('k = "AKIA' + 'ABCDEFGHIJKLMNOP"\n')
+    jan.menu.setCurrentRow(35)
+    jan.sg_pasta.campo.setText(str(tmp_path))
+    jan._sg_procurar(); _fim(jan)
+    assert jan.sg_tab.rowCount() == 1
+    jan._sg_ignorar()                                                   # sem linha escolhida: avisa
+    assert "Clique numa linha" in jan.rotulo.text()
+    jan.sg_tab.selectRow(0)
+    jan._sg_ignorar()
+    assert jan.sg_tab.rowCount() == 0
+    jan._sg_procurar(); _fim(jan)
+    assert jan.sg_tab.rowCount() == 0 and "1 ignorado" in jan.sg_resumo.text()
+    jan._sg_esquecer()
+    jan._sg_procurar(); _fim(jan)
+    assert jan.sg_tab.rowCount() == 1
+
+
+def test_tela_segredos_historico_do_git(jan, tmp_path):
+    import subprocess
+    g = lambda *a: subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", str(tmp_path), *a], check=True, capture_output=True)
+    g("init", "-q")
+    (tmp_path / "a.py").write_text('k = "AKIA' + 'ABCDEFGHIJKLMNOP"\n')
+    g("add", "."); g("commit", "-qm", "1")
+    (tmp_path / "a.py").write_text("k = 1\n")
+    g("add", "."); g("commit", "-qm", "2")
+    jan.menu.setCurrentRow(35)
+    jan.sg_pasta.campo.setText(str(tmp_path))
+    jan._sg_procurar(); _fim(jan)
+    assert jan.sg_tab.rowCount() == 0
+    jan.sg_hist.setChecked(True)
+    jan._sg_procurar(); _fim(jan)
+    assert jan.sg_tab.rowCount() == 1 and "histórico" in jan.sg_tab.item(0, 1).text()
+
+
+def test_instalacao_mostra_ferramentas_opcionais(jan):
+    jan.menu.setCurrentRow(3)
+    esperar(lambda: "Ollama" in jan.i_op.text(), 20)
+    t = jan.i_op.text()
+    assert "Git" in t and "Microfone" in t and "Java" in t

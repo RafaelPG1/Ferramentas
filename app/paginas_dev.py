@@ -48,21 +48,27 @@ class PaginasDev:
         self.sg_resumo = _dica("Clique em “Procurar”. Só lê os arquivos; nada é alterado, enviado ou gravado.")
         self.sg_tab = self._tabela(["Gravidade", "Tipo", "Arquivo", "Linha", "Valor (mascarado)", "Observação"], {2, 5})
         self.sg_tab.cellDoubleClicked.connect(lambda r, c: _abrir(self.sg_tab.item(r, 0).data(Qt.UserRole), True))
-        w = self._coluna(self._grupo("Onde procurar", [("Pasta", self.sg_pasta)]), self.sg_resumo, self.sg_tab)
+        self.sg_hist = QCheckBox("Olhar também o histórico do Git (commits antigos; mais lento)")
+        w = self._coluna(self._grupo("Onde procurar", [("Pasta", self.sg_pasta), ("", self.sg_hist)]), self.sg_resumo, self.sg_tab)
         acao = self._linha_acao(self._botao("Procurar segredos", self._sg_procurar),
                                 "Acha chaves de API, tokens, chaves privadas, .env e senhas escritas no código. O valor nunca aparece inteiro. "
-                                "Duplo clique abre a pasta do arquivo. Pula .git, node_modules e .venv.")
+                                "Duplo clique abre a pasta do arquivo. “Ignorar este” esconde um achado que você já conferiu (guarda só um hash, não o segredo). "
+                                "Pula .git, node_modules e .venv.")
+        self._anexar(acao, self._botao("Ignorar este", self._sg_ignorar, principal=False))
+        self._anexar(acao, self._botao("Esquecer ignorados", self._sg_esquecer, principal=False))
         self.pilha.addWidget(J.Pagina("Caçar segredos", "Procura chaves e senhas esquecidas num projeto antes de você publicar.", w, rodape=acao, icone="cadeado"))
 
         # 36 · Painel Git
         self.gt_pasta = J.SeletorPasta("Pasta dos projetos", self._pasta_inicial())
         self._limpar_erro_ao_editar(self.gt_pasta.campo)
-        self.gt_resumo = _dica("Clique em “Verificar”. Só lê: não faz commit, push, pull nem fetch.")
+        self.gt_resumo = _dica("Clique em “Verificar”. Só lê: não faz commit, push nem pull.")
+        self.gt_rede = QCheckBox("Buscar atualizações no remoto antes (git fetch: usa a internet, mais lento)")
         self.gt_tab = self._tabela(["Projeto", "Branch", "Situação", "Alterados", "Novos", "Sem enviar", "Último commit", "Caminho"], {7})
         self.gt_tab.cellDoubleClicked.connect(lambda r, c: _abrir(self.gt_tab.item(r, 0).data(Qt.UserRole)))
-        w = self._coluna(self._grupo("Onde procurar", [("Pasta", self.gt_pasta)]), self.gt_resumo, self.gt_tab)
+        w = self._coluna(self._grupo("Onde procurar", [("Pasta", self.gt_pasta), ("", self.gt_rede)]), self.gt_resumo, self.gt_tab)
         acao = self._linha_acao(self._botao("Verificar repositórios", self._gt_verificar),
-                                "Procura repositórios até 4 níveis abaixo. “Sem enviar” e “atrás” vêm da última vez que o Git falou com o remoto (não uso a rede). Duplo clique abre a pasta.")
+                                "Procura repositórios até 4 níveis abaixo. “Sem enviar” e “atrás” vêm da última vez que o Git falou com o remoto; marque a caixa para atualizar isso antes "
+                                "(git fetch só baixa novidades, não mexe nos seus arquivos). Duplo clique abre a pasta.")
         self.pilha.addWidget(J.Pagina("Painel Git", "Lista o que ficou sem commit e sem enviar em todos os seus projetos.", w, rodape=acao, icone="git"))
 
         # 37 · Lixo de projetos
@@ -125,8 +131,15 @@ class PaginasDev:
         h.setContentsMargins(0, 0, 0, 0)
         for rot, fn in (("Abrir imagem…", self._ct_abrir), ("Colar (Ctrl+V)", self._ct_colar), ("Desfazer (Ctrl+Z)", self.ct_tela.desfazer), ("Apagar área", self.ct_tela.apagar_selecionada), ("Limpar tudo", self.ct_tela.limpar)):
             h.addWidget(self._botao(rot, fn, principal=False))
+        zoom = QWidget()
+        hz = QHBoxLayout(zoom)
+        hz.setContentsMargins(0, 0, 0, 0)
+        centro = lambda: self.ct_tela.rect().center()
+        for rot, fn in (("Zoom +", lambda: self.ct_tela.zoom_em(centro(), 1.5)), ("Zoom −", lambda: self.ct_tela.zoom_em(centro(), 1 / 1.5)), ("Ajustar à tela", self.ct_tela.ajustar)):
+            hz.addWidget(self._botao(rot, fn, principal=False))
+        hz.addStretch(1)
         h.addWidget(self.ct_modo, 1)
-        w = self._coluna(barra, self.ct_dica, self.ct_tela)
+        w = self._coluna(barra, zoom, self.ct_dica, self.ct_tela)
         for tecla, fn in (("Ctrl+V", self._ct_colar), ("Ctrl+Z", self.ct_tela.desfazer)):         # só vale com o foco dentro desta página: não rouba o Ctrl+V dos campos de outras
             QShortcut(QKeySequence(tecla), w, activated=fn, context=Qt.WidgetWithChildrenShortcut)
         acao = self._linha_acao(self._botao("Salvar imagem censurada", self._ct_salvar),
@@ -143,7 +156,7 @@ class PaginasDev:
             self.ct_modo.blockSignals(False)
         n = len(self.ct_tela.itens)
         self.ct_dica.setText((f"{n} área(s). " + ("Área selecionada: arraste para mover, puxe os quadradinhos para mudar o tamanho, setas ajustam 1 px, Delete apaga. O modo da lista vale para ela."
-                                                  if self.ct_tela.sel is not None else "Clique numa área para mover ou redimensionar; arraste no vazio para cobrir mais; Shift+arrastar cria por cima de outra."))
+                                                  if self.ct_tela.sel is not None else "Clique numa área para mover ou redimensionar; arraste no vazio para cobrir mais; Shift+arrastar cria por cima de outra. Ctrl+roda dá zoom; botão direito arrasta a imagem."))
                              if self.ct_tela.img is not None else "Abra uma imagem ou cole um print, depois arraste o mouse sobre o que precisa sumir.")
 
     def _ct_carregar(self, img, origem):
@@ -152,10 +165,12 @@ class PaginasDev:
 
     def _ct_abrir(self):
         from PySide6.QtWidgets import QFileDialog
-        from PySide6.QtGui import QImage
         p, _ = QFileDialog.getOpenFileName(self, "Escolha o print", self.ct_origem or str(Path.home()), "Imagens (*.png *.jpg *.jpeg *.bmp *.webp *.gif)")
-        if not p:
-            return
+        if p:
+            self._ct_abrir_caminho(p)
+
+    def _ct_abrir_caminho(self, p):
+        from PySide6.QtGui import QImage
         img = QImage(p)
         if img.isNull():
             return self._status("Não consegui abrir essa imagem.", "erro")
@@ -217,18 +232,25 @@ class PaginasDev:
         if not pasta:
             return
 
+        historico_git = self.sg_hist.isChecked()
+
         def fn(t):
-            t.resultado = r = segredos.varrer(pasta, lambda: t.cancelada, t.prog)
+            r = segredos.varrer(pasta, lambda: t.cancelada, t.prog)
+            if historico_git:
+                r += segredos.varrer_historico(pasta, lambda: t.cancelada, t.prog, atuais=r)
+            r, escondidos = segredos.sem_ignorados(r)
+            t.resultado = (r, escondidos)
             return (f"{len(r)} possível(is) segredo(s) encontrado(s)." if r else "Nada suspeito encontrado."), []
 
-        def mostrar(r):
-            r = r or []
+        def mostrar(res):
+            r, escondidos = res or ([], 0)
             self.sg_tab.setRowCount(0)
             for a in r:
                 i = self.sg_tab.rowCount()
                 self.sg_tab.insertRow(i)
                 cor = {"alta": VERMELHO, "média": AMARELO}.get(a["gravidade"])
                 self.sg_tab.setItem(i, 0, _celula(a["gravidade"], cor, a["arquivo"]))
+                self.sg_tab.item(i, 0).setData(Qt.UserRole + 1, a)                       # achado inteiro: usado por “Ignorar este”
                 self.sg_tab.setItem(i, 1, _celula(a["tipo"]))
                 self.sg_tab.setItem(i, 2, _celula(os.path.relpath(a["arquivo"], pasta)))
                 self.sg_tab.item(i, 2).setToolTip(a["arquivo"])
@@ -236,9 +258,23 @@ class PaginasDev:
                 self.sg_tab.setItem(i, 4, _celula(a["trecho"] or "(arquivo inteiro)"))
                 self.sg_tab.setItem(i, 5, _celula(a["nota"]))
             altas = sum(a["gravidade"] == "alta" for a in r)
-            self.sg_resumo.setText(f"{len(r)} achado(s), {altas} de gravidade alta. Confira cada um: pode ser exemplo ou valor de teste." if r
-                                   else "Nada suspeito. Isso não garante que o projeto esteja limpo: só procuro os padrões mais comuns.")
+            ign = f" ({escondidos} ignorado(s) escondido(s))" if escondidos else ""
+            self.sg_resumo.setText(f"{len(r)} achado(s), {altas} de gravidade alta{ign}. Confira cada um: pode ser exemplo ou valor de teste." if r
+                                   else f"Nada suspeito{ign}. Isso não garante que o projeto esteja limpo: só procuro os padrões mais comuns.")
         self._rodar(tarefas.Funcao(fn, mostrar), pasta)
+
+    def _sg_ignorar(self):
+        i = self.sg_tab.currentRow()
+        a = self.sg_tab.item(i, 0).data(Qt.UserRole + 1) if i >= 0 else None
+        if not a:
+            return self._status("Clique numa linha da tabela para escolher qual achado ignorar.", "erro")
+        segredos.ignorar(a)
+        self.sg_tab.removeRow(i)
+        self._status("Achado ignorado. Ele não volta nas próximas buscas (use “Esquecer ignorados” para desfazer).", "ok")
+
+    def _sg_esquecer(self):
+        n = segredos.esquecer_ignorados()
+        self._status(f"{n} achado(s) ignorado(s) esquecido(s). Procure de novo para vê-los." if n else "Não havia achados ignorados.", "ok")
 
     # ───────── Painel Git ─────────
     def _gt_verificar(self):
@@ -248,11 +284,15 @@ class PaginasDev:
         if not pasta:
             return
 
+        rede = self.gt_rede.isChecked()
+
         def fn(t):
             repos = gitpainel.achar_repos(pasta, 4, lambda: t.cancelada)
             t.resultado = []
             for i, r in enumerate(repos):
-                t.prog(f"Lendo {os.path.basename(r)}", i / max(1, len(repos)))
+                t.prog(f"{'Atualizando' if rede else 'Lendo'} {os.path.basename(r)}", i / max(1, len(repos)))
+                if rede and (erro := gitpainel.atualizar(r)):
+                    t.log.emit(f"{os.path.basename(r)}: não consegui buscar atualizações ({erro})")
                 t.resultado.append(gitpainel.estado(r))
             return f"{len(repos)} repositório(s).", []
 
@@ -426,7 +466,7 @@ class PaginasDev:
                 rel = cam if rel.startswith("..") else rel
             except ValueError:                                              # outro disco (C: x D:)
                 rel = cam
-            self.bs_tab.setItem(i, 0, _celula(rel, None, a["caminho"]))        # sem repetir a pasta que já está escolhida lá em cima
+            self.bs_tab.setItem(i, 0, _celula(rel + (f"  (pág. {a['pagina']})" if a.get("pagina") else ""), None, a["caminho"]))        # sem repetir a pasta que já está escolhida lá em cima
             self.bs_tab.item(i, 0).setToolTip(cam)
             self.bs_tab.setItem(i, 1, _celula(a["trecho"]))
             self.bs_tab.setItem(i, 2, _celula("" if not multi else ("frase exata" if a["exata"] else "palavras soltas")))

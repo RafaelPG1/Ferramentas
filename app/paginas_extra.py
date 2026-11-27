@@ -1312,6 +1312,15 @@ class PaginasExtra:
             self.m_lista.definir(self.m_lista.paths() + [u for u in urls if os.path.isfile(u)])
         elif pagina == 34:
             os.path.isfile(f) and self._f_abrir(f)
+        elif pagina == 42:                                                       # Censurar print: soltar a imagem em qualquer lugar da página
+            os.path.isfile(f) and self._ct_abrir_caminho(f)
+        elif pagina == 38:                                                       # Buscar: pasta ou arquivo
+            if os.path.exists(f):
+                self.bs_pasta.campo.setText(f)
+                self._bs_auto(True)
+        elif pagina in (35, 36, 37) and os.path.isdir(f):
+            {35: self.sg_pasta, 36: self.gt_pasta, 37: self.lx_pasta}[pagina].campo.setText(f)
+            pagina == 37 and self._lx_auto(True)
         elif pagina == 19:
             os.path.isfile(f) and self.dv_arq.campo.setText(f)
         elif pagina == 17:

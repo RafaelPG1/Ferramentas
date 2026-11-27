@@ -1,10 +1,13 @@
 """Procura chaves, tokens e senhas esquecidas num projeto ANTES de publicar. Só lê; nunca mostra o valor inteiro. Sem Qt."""
+import hashlib
+import json
 import math
 import os
 import re
 import subprocess
 import sys
 
+from . import gitpainel, historico
 from .duplicadas import Cancelado
 
 PULAR_PASTAS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build", ".next", ".cache", "site-packages", ".idea", ".vscode"}
@@ -86,6 +89,28 @@ def _texto(caminho):
     return None if b"\0" in dados[:4096] else dados.decode("utf-8", errors="replace")
 
 
+def _achar_na_linha(linha):
+    """(tipo, gravidade, valor, nota) do primeiro padrão que bate na linha, ou None."""
+    for tipo, grav, rx, nota in PADROES:
+        m = rx.search(linha)
+        if not m:
+            continue
+        valor = m.group(1) if m.groups() else m.group(0)
+        if tipo.startswith("Senha") and (FALSOS.search(valor) or _entropia(valor) < 2.5):
+            continue
+        return tipo, grav, valor, nota or ""
+    return None
+
+
+def _id(tipo, chave):
+    """Impressão digital do achado (hash): serve para ignorar sem guardar o segredo em lugar nenhum."""
+    return hashlib.sha256(f"{tipo}\0{chave}".encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def _eh_lixo(nome):
+    return nome.lower().endswith((".min.js", ".map", ".lock")) or nome in ("package-lock.json", "pnpm-lock.yaml")
+
+
 def varrer(pasta, cancelado=lambda: False, progresso=lambda *a: None):
     """Retorna lista de achados {gravidade, tipo, arquivo, linha, trecho, nota}, mais graves primeiro."""
     achados, n = [], 0
@@ -102,25 +127,120 @@ def varrer(pasta, cancelado=lambda: False, progresso=lambda *a: None):
                 if rx.search(nome):
                     sit = _situacao_git(caminho)
                     if sit != "ignorado":
-                        achados.append({"gravidade": "alta", "tipo": tipo, "arquivo": caminho, "linha": 0, "trecho": "",
+                        achados.append({"gravidade": "alta", "tipo": tipo, "arquivo": caminho, "linha": 0, "trecho": "", "id": _id(tipo, os.path.normcase(caminho)),
                                         "nota": {"versionado": "JÁ está versionado no Git: tire do histórico e troque a chave.",
                                                  "fora do .gitignore": "Não está no .gitignore: vai subir no próximo commit."}.get(sit, "Não suba este arquivo.")})
                     break
-            if nome.lower().endswith((".min.js", ".map", ".lock")) or nome in ("package-lock.json", "pnpm-lock.yaml"):
+            if _eh_lixo(nome):
                 continue
             txt = _texto(caminho)
             if txt is None:
                 continue
             for i, linha in enumerate(txt.splitlines(), 1):
-                linha = linha[:3000]
-                for tipo, grav, rx, nota in PADROES:
-                    m = rx.search(linha)
-                    if not m:
-                        continue
-                    valor = m.group(1) if m.groups() else m.group(0)
-                    if tipo.startswith("Senha") and (FALSOS.search(valor) or _entropia(valor) < 2.5):
-                        continue
-                    achados.append({"gravidade": grav, "tipo": tipo, "arquivo": caminho, "linha": i, "trecho": mascarar(valor), "nota": nota or ""})
-                    break
+                h = _achar_na_linha(linha[:3000])
+                if h:
+                    tipo, grav, valor, nota = h
+                    achados.append({"gravidade": grav, "tipo": tipo, "arquivo": caminho, "linha": i, "trecho": mascarar(valor), "nota": nota, "id": _id(tipo, valor)})
     achados.sort(key=lambda a: (GRAVIDADE[a["gravidade"]], a["arquivo"], a["linha"]))
     return achados
+
+
+def varrer_historico(pasta, cancelado=lambda: False, progresso=lambda *a: None, atuais=(), limite_commits=3000):
+    """Procura nos commits ANTIGOS (git log -p) o que foi apagado dos arquivos mas continua no histórico. `atuais` = achados da varredura normal
+    (não repete o que ainda está nos arquivos). Só lê. Retorna a mesma lista de achados, com `commit` preenchido."""
+    pasta = os.path.abspath(pasta)
+    repos = gitpainel.achar_repos(pasta, 4, cancelado)
+    if not repos:
+        raiz = _raiz_git(os.path.join(pasta, "x"))
+        repos = [raiz] if raiz else []
+    vistos = {a["id"] for a in atuais if a.get("id")}
+    achados = []
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    for repo in repos:
+        progresso(f"Histórico de {os.path.basename(repo)}…", -1)
+        try:
+            proc = subprocess.Popen(["git", "-c", "core.quotepath=false", "-C", repo, "log", "--all", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-renames",
+                                     f"-n{limite_commits}", "--format=@@C%h %cs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, encoding="utf-8", errors="replace", **extra)
+        except FileNotFoundError:
+            raise ValueError("Git não encontrado (instale: winget install Git.Git)")
+        commit, arq, linhas = "", "", 0
+        try:
+            for linha in proc.stdout:
+                linhas += 1
+                if linhas % 500 == 0 and cancelado():
+                    raise Cancelado()
+                if linhas > 5_000_000:
+                    break
+                if linha.startswith("@@C"):
+                    commit, arq = linha[3:].strip(), ""
+                    continue
+                if linha.startswith("+++ "):
+                    arq = linha[4:].strip()
+                    arq = arq[2:] if arq.startswith("b/") else ""
+                    nome = os.path.basename(arq)
+                    for rx, tipo in NOMES_SENSIVEIS:
+                        caminho = os.path.normpath(os.path.join(repo, arq))
+                        ident = _id(tipo, os.path.normcase(caminho))
+                        if arq and rx.search(nome) and ident not in vistos:
+                            vistos.add(ident)
+                            achados.append({"gravidade": "alta", "tipo": tipo + " (no histórico)", "arquivo": caminho, "linha": 0, "trecho": "", "id": ident,
+                                            "commit": commit, "nota": f"Esteve no commit {commit}. Apagar o arquivo não tira dos commits antigos: troque as chaves que havia nele."})
+                        if arq and rx.search(nome):
+                            break
+                    continue
+                if not arq or not linha.startswith("+") or _eh_lixo(os.path.basename(arq)):
+                    continue
+                h = _achar_na_linha(linha[1:3001])
+                if not h:
+                    continue
+                tipo, grav, valor, nota = h
+                ident = _id(tipo, valor)
+                if ident in vistos:
+                    continue
+                vistos.add(ident)
+                achados.append({"gravidade": grav, "tipo": tipo + " (no histórico)", "arquivo": os.path.normpath(os.path.join(repo, arq)), "linha": 0, "trecho": mascarar(valor),
+                                "id": ident, "commit": commit,
+                                "nota": f"Esteve no commit {commit}. Apagar do arquivo não tira dos commits antigos: troque/revogue a chave." + (" " + nota if nota else "")})
+        finally:
+            proc.kill()
+            proc.wait()
+    achados = [a for a in achados if os.path.normcase(a["arquivo"]).startswith(os.path.normcase(pasta))]
+    achados.sort(key=lambda a: (GRAVIDADE[a["gravidade"]], a["arquivo"]))
+    return achados
+
+
+# ───────── achados ignorados (guarda só o hash, nunca o segredo) ─────────
+def _arq_ignorados():
+    return os.path.join(historico.pasta_dados(), "segredos_ignorados.json")
+
+
+def carregar_ignorados():
+    try:
+        with open(_arq_ignorados(), encoding="utf-8") as f:
+            return set(json.load(f))
+    except (OSError, ValueError):
+        return set()
+
+
+def ignorar(achado):
+    ids = carregar_ignorados() | {achado["id"]}
+    os.makedirs(os.path.dirname(_arq_ignorados()), exist_ok=True)
+    with open(_arq_ignorados(), "w", encoding="utf-8") as f:
+        json.dump(sorted(ids), f)
+
+
+def esquecer_ignorados():
+    n = len(carregar_ignorados())
+    try:
+        os.remove(_arq_ignorados())
+    except OSError:
+        pass
+    return n
+
+
+def sem_ignorados(achados):
+    """(visíveis, quantos foram escondidos por já terem sido ignorados)."""
+    ig = carregar_ignorados()
+    vis = [a for a in achados if a.get("id") not in ig]
+    return vis, len(achados) - len(vis)

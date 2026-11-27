@@ -197,6 +197,7 @@ def test_resumo_ollama_falso_e_so_localhost():
         def do_POST(self):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             vistos.append(req["prompt"])
+            assert req["think"] is False                        # modelos que pensam (Qwen3.x) não podem gastar minutos “pensando”
             self.send_response(200); self.end_headers()
             for p in ("Resumo ", "feito."):
                 self.wfile.write(json.dumps({"response": p}).encode() + b"\n")
@@ -331,3 +332,123 @@ def test_buscar_ignora_lixo_segredos_e_atualiza_por_rowid(tmp_path, monkeypatch)
     monkeypatch.setattr(buscar, "_nc", str.lower)                                              # simula Windows: C:\A e c:\a são o mesmo arquivo
     assert buscar.indexar(str(tmp_path).upper() if False else str(tmp_path), db=db)["iguais"] == 1
     assert buscar.buscar("a palavra", db=db)                                                   # “a” solto é ignorado no AND
+
+
+def _git_repo(raiz):
+    import subprocess
+    def g(*a):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", str(raiz), *a], check=True, capture_output=True)
+    return g
+
+
+def test_segredos_no_historico_e_ignorar(tmp_path):
+    from app import segredos
+    raiz = tmp_path / "proj"
+    raiz.mkdir()
+    g = _git_repo(raiz)
+    g("init", "-q")
+    chave = "AKIA" + "ABCDEFGHIJKLMNOP"                                       # montada aqui para não virar segredo de verdade no repositório de testes
+    (raiz / "cfg.py").write_text(f'K = "{chave}"\n')
+    (raiz / ".env").write_text("X=1\n")
+    g("add", "."); g("commit", "-qm", "c1")
+    (raiz / "cfg.py").write_text('K = "removida"\n')
+    g("rm", "-q", "--cached", ".env"); (raiz / ".env").unlink()
+    g("add", "."); g("commit", "-qm", "c2")
+    atuais = segredos.varrer(str(raiz))
+    assert atuais == []                                                      # nos arquivos de hoje não há mais nada
+    hist = segredos.varrer_historico(str(raiz), atuais=atuais)
+    tipos = sorted(a["tipo"] for a in hist)
+    assert tipos == ["Arquivo .env (no histórico)", "Chave AWS (no histórico)"]
+    assert all(a["commit"] and chave not in str(a) for a in hist)           # o valor inteiro nunca aparece
+    aws = next(a for a in hist if "AWS" in a["tipo"])
+    assert segredos.sem_ignorados(hist)[1] == 0
+    segredos.ignorar(aws)
+    vis, esc = segredos.sem_ignorados(hist)
+    assert esc == 1 and len(vis) == 1
+    assert segredos.esquecer_ignorados() == 1 and segredos.sem_ignorados(hist)[1] == 0
+
+
+def test_historico_nao_repete_o_que_ainda_esta_no_arquivo(tmp_path):
+    from app import segredos
+    raiz = tmp_path / "p"
+    raiz.mkdir()
+    g = _git_repo(raiz)
+    g("init", "-q")
+    (raiz / "a.py").write_text('K = "' + "AKIA" + 'ABCDEFGHIJKLMNOP"\n')
+    g("add", "."); g("commit", "-qm", "c1")
+    atuais = segredos.varrer(str(raiz))
+    assert len(atuais) == 1 and segredos.varrer_historico(str(raiz), atuais=atuais) == []
+
+
+def test_git_atualizar_enxerga_commit_novo_no_remoto(tmp_path):
+    import subprocess
+    from app import gitpainel
+    def sh(*a, cwd=None):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", *a], check=True, capture_output=True, cwd=cwd)
+    sh("init", "-q", "--bare", "-b", "main", str(tmp_path / "origem.git"))
+    sh("clone", "-q", str(tmp_path / "origem.git"), str(tmp_path / "a"))
+    (tmp_path / "a" / "x.txt").write_text("1")
+    sh("add", ".", cwd=tmp_path / "a"); sh("commit", "-qm", "1", cwd=tmp_path / "a"); sh("push", "-q", "origin", "HEAD:main", cwd=tmp_path / "a")
+    sh("clone", "-q", str(tmp_path / "origem.git"), str(tmp_path / "b"))
+    (tmp_path / "a" / "y.txt").write_text("2")                                  # commit novo chega ao remoto por outro clone
+    sh("add", ".", cwd=tmp_path / "a"); sh("commit", "-qm", "2", cwd=tmp_path / "a"); sh("push", "-q", "origin", "HEAD:main", cwd=tmp_path / "a")
+    b = str(tmp_path / "b")
+    assert gitpainel.estado(b)["behind"] == 0                                    # sem fetch o painel ainda não sabe
+    assert gitpainel.atualizar(b) == ""
+    assert gitpainel.estado(b)["behind"] == 1 and "atrás do remoto" in gitpainel.situacao(gitpainel.estado(b))
+    assert gitpainel.atualizar(str(tmp_path / "nao_existe")) != ""               # erro vira mensagem, não exceção
+
+
+def test_ambiente_nunca_quebra_e_acha_ollama_falso(monkeypatch):
+    import http.server, json, threading
+    from app import ambiente
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            self.send_response(200); self.end_headers()
+            self.wfile.write(json.dumps({"models": [{"name": "qwen3.5:4b"}]}).encode())
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        itens = ambiente.verificar(f"http://127.0.0.1:{srv.server_port}")
+    finally:
+        srv.shutdown()
+    nomes = {i["nome"]: i for i in itens}
+    assert nomes["Ollama (IA local)"]["ok"] and "qwen3.5:4b" in nomes["Ollama (IA local)"]["detalhe"]
+    assert all({"nome", "ok", "detalhe", "usado_em", "resolver"} <= set(i) for i in itens) and len(itens) == 6
+    sem = {i["nome"]: i for i in ambiente.verificar("http://127.0.0.1:9")}["Ollama (IA local)"]          # nada ouvindo nessa porta
+    assert not sem["ok"] and sem["resolver"]
+    monkeypatch.setattr(ambiente, "_git", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert any("erro: boom" in i["detalhe"] for i in ambiente.verificar("http://127.0.0.1:9"))              # uma checagem quebrada vira item, não exceção
+
+
+def test_buscar_pdf_diz_a_pagina_e_reindexa_sem_sobrar_lixo(tmp_path):
+    import pymupdf
+    from app import buscar
+    db = str(tmp_path / "b.db")
+    pdf = pymupdf.open()
+    for t in ("Capitulo um sobre alfa", "Capitulo dois sobre o padrao Mediator", "Capitulo tres sobre beta"):
+        pdf.new_page().insert_text((72, 72), t, fontsize=12)
+    caminho = str(tmp_path / "livro.pdf")
+    pdf.save(caminho)
+    assert buscar.indexar(str(tmp_path), db=db)["novos"] == 1
+    r = buscar.buscar("mediator", db=db)
+    assert len(r) == 1 and r[0]["pagina"] == 2                                  # um resultado por arquivo, com a página
+    assert buscar.buscar("alfa Mediator", db=db) == []                          # palavras em páginas diferentes não casam juntas
+    pdf2 = pymupdf.open()
+    pdf2.new_page().insert_text((72, 72), "So sobrou gama", fontsize=12)
+    pdf2.save(caminho + ".novo"); os.replace(caminho + ".novo", caminho)
+    assert buscar.indexar(str(tmp_path), db=db)["atualizados"] == 1
+    assert buscar.buscar("mediator", db=db) == [] and buscar.buscar("gama", db=db)[0]["pagina"] == 1   # páginas antigas saíram do índice
+    (tmp_path / "x.txt").write_text("gama tambem", encoding="utf-8")
+    buscar.indexar(str(tmp_path), db=db)
+    assert {os.path.basename(x["caminho"]): x["pagina"] for x in buscar.buscar("gama", db=db)} == {"livro.pdf": 1, "x.txt": None}
+
+
+def test_ambiente_aguenta_modulo_falso_no_sys_modules(monkeypatch):
+    import sys, types
+    from app import ambiente
+    monkeypatch.setitem(sys.modules, "sounddevice", types.ModuleType("sounddevice"))     # sem __spec__: find_spec levantaria ValueError
+    nomes = [i["nome"] for i in ambiente.verificar("http://127.0.0.1:9")]
+    assert "Microfone (sounddevice)" in nomes and "Verificação" not in nomes

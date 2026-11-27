@@ -1,4 +1,4 @@
-"""Painel de repositórios Git: só LEITURA. Mostra o que ficou sem commit e sem enviar. Não usa a rede nem altera nada. Sem Qt."""
+"""Painel de repositórios Git: só LEITURA. Mostra o que ficou sem commit e sem enviar. Só usa a rede se você pedir (git fetch, que não mexe nos seus arquivos). Sem Qt."""
 import os
 import subprocess
 import sys
@@ -24,11 +24,12 @@ def achar_repos(raiz, profundidade=4, cancelado=lambda: False):
     return sorted(achados, key=str.lower)
 
 
-def _git(repo, *args):
+def _git(repo, *args, timeout=30):
     extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")          # nunca fica esperando senha digitada num terminal que não existe
     p = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=30, env=env, **extra)
+                       text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, **extra)
     if p.returncode:
         raise RuntimeError((p.stderr.strip().splitlines() or ["erro do git"])[-1])
     return p.stdout
@@ -62,6 +63,19 @@ def estado(repo):
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
         r["erro"] = str(e)
     return r
+
+
+def atualizar(repo):
+    """git fetch (só baixa o que há de novo no remoto; não mexe em seus arquivos nem na branch). Retorna '' se deu certo, senão a mensagem de erro."""
+    try:
+        _git(repo, "fetch", "--quiet", timeout=45)
+        return ""
+    except FileNotFoundError:
+        return "git não encontrado"
+    except subprocess.TimeoutExpired:
+        return "demorou demais (45 s): sem internet ou pede senha"
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        return str(e)
 
 
 def situacao(r):

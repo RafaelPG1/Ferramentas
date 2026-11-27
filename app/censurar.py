@@ -77,6 +77,7 @@ class Tela(QWidget):
     def __init__(self):
         super().__init__()
         self.img, self.itens, self.modo, self.sel = None, [], "tarja", None
+        self.zoom, self.pan = 1.0, QPoint(0, 0)                                  # zoom 1 = imagem inteira na tela
         self._prev, self._base, self._acao, self._hist = None, None, None, []
         self.setMinimumSize(QSize(320, 360))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -87,6 +88,7 @@ class Tela(QWidget):
     # ── dados
     def definir(self, img):
         self.img, self.itens, self.sel, self._hist = img, [], None, []
+        self.zoom, self.pan = 1.0, QPoint(0, 0)
         self._refazer()
 
     def _guardar(self):
@@ -129,10 +131,46 @@ class Tela(QWidget):
         self.mudou.emit()
 
     # ── geometria
+    def _centro(self, e):
+        return QPoint(int((self.width() - self.img.width() * e) / 2), int((self.height() - self.img.height() * e) / 2))
+
     def _escala(self):
-        """(escala, deslocamento) que encaixa a imagem no widget sem distorcer."""
-        e = min(self.width() / self.img.width(), self.height() / self.img.height())
-        return e, QPoint(int((self.width() - self.img.width() * e) / 2), int((self.height() - self.img.height() * e) / 2))
+        """(escala, deslocamento) da imagem na tela: encaixada sem distorcer, vezes o zoom, mais o arrasto (pan)."""
+        e = min(self.width() / self.img.width(), self.height() / self.img.height()) * self.zoom
+        return e, self._centro(e) + self.pan
+
+    def _prender_pan(self, e):
+        """Não deixa a imagem fugir da tela: se cabe, fica centrada; se não cabe, a borda nunca passa do meio."""
+        c = self._centro(e)
+        x, y = c.x() + self.pan.x(), c.y() + self.pan.y()
+        w, h = self.img.width() * e, self.img.height() * e
+        x = c.x() if w <= self.width() else min(0, max(self.width() - w, x))
+        y = c.y() if h <= self.height() else min(0, max(self.height() - h, y))
+        self.pan = QPoint(int(x - c.x()), int(y - c.y()))
+
+    def zoom_em(self, pt, fator):
+        """Aproxima/afasta mantendo parado o ponto da imagem que está sob `pt` (coordenadas do widget)."""
+        if self.img is None:
+            return
+        e0, off0 = self._escala()
+        ix, iy = (pt.x() - off0.x()) / e0, (pt.y() - off0.y()) / e0
+        self.zoom = min(16.0, max(1.0, self.zoom * fator))
+        e1 = min(self.width() / self.img.width(), self.height() / self.img.height()) * self.zoom
+        c = self._centro(e1)
+        self.pan = QPoint(int(pt.x() - ix * e1 - c.x()), int(pt.y() - iy * e1 - c.y()))
+        self._prender_pan(e1)
+        self.update()
+
+    def ajustar(self):
+        self.zoom, self.pan = 1.0, QPoint(0, 0)
+        self.update()
+
+    def wheelEvent(self, ev):
+        if self.img is not None and ev.modifiers() & Qt.ControlModifier:        # Ctrl+roda = zoom; roda sozinha continua rolando a página
+            self.zoom_em(ev.position().toPoint(), 1.25 if ev.angleDelta().y() > 0 else 0.8)
+            ev.accept()
+        else:
+            ev.ignore()
 
     def _para_imagem(self, pt):
         e, off = self._escala()
@@ -174,8 +212,8 @@ class Tela(QWidget):
         e, off = self._escala()
         alvo = QRect(off, QSize(int(self.img.width() * e), int(self.img.height() * e)))
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.drawImage(alvo, self._base if self._acao else self._prev)           # arrastando: base sem a área que está sendo mexida
-        if self._acao:
+        p.drawImage(alvo, self._base if self._acao and self._acao["tipo"] != "pan" else self._prev)           # arrastando: base sem a área que está sendo mexida
+        if self._acao and self._acao["tipo"] != "pan":
             rt = self._na_tela(self._acao["rect"])
             p.setPen(QPen(QColor("#ff5c7a"), 2, Qt.DashLine))
             p.setBrush(QColor(255, 92, 122, 60))
@@ -192,6 +230,11 @@ class Tela(QWidget):
 
     # ── mouse
     def mousePressEvent(self, ev):
+        if self.img is not None and ev.button() in (Qt.MiddleButton, Qt.RightButton):     # botão do meio/direito arrasta a imagem
+            self._acao = {"tipo": "pan", "ini": ev.position().toPoint(), "pan0": QPoint(self.pan), "rect": QRect()}
+            self._base = self._prev
+            self.setCursor(Qt.ClosedHandCursor)
+            return
         if self.img is None or ev.button() != Qt.LeftButton:
             return
         self.setFocus()
@@ -216,6 +259,11 @@ class Tela(QWidget):
             self.setCursor(CURSORES[alca] if alca else Qt.SizeAllCursor if i is not None else Qt.CrossCursor)
             return
         a, q = self._acao, self._para_imagem(pt)
+        if a["tipo"] == "pan":
+            self.pan = a["pan0"] + (pt - a["ini"])
+            self._prender_pan(self._escala()[0])
+            self.update()
+            return
         if a["tipo"] == "novo":
             a["rect"] = QRect(a["ini"], q).normalized()
         elif a["tipo"] == "mover":
@@ -230,6 +278,9 @@ class Tela(QWidget):
     def mouseReleaseEvent(self, ev):
         a, self._acao, self._base = self._acao, None, None
         if not a:
+            return
+        if a["tipo"] == "pan":
+            self.setCursor(Qt.CrossCursor)
             return
         r = a["rect"]
         if a["tipo"] == "novo":

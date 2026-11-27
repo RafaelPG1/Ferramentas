@@ -53,7 +53,7 @@ def dividir(texto, limite=BLOCO):
 
 
 def _gerar(prompt, modelo, host, cancelado, ao_pedaco=lambda s: None):
-    corpo = json.dumps({"model": modelo, "prompt": prompt, "stream": True, "options": {"temperature": 0.2, "num_ctx": 8192}}).encode()
+    corpo = json.dumps({"model": modelo, "prompt": prompt, "stream": True, "think": False, "options": {"temperature": 0.2, "num_ctx": 8192}}).encode()
     req = urllib.request.Request(host + "/api/generate", corpo, {"Content-Type": "application/json"})
     saida = []
     try:

@@ -4,6 +4,7 @@ Estrutura: barra lateral (áreas + painel de atividade que some sozinho) | pági
 Erros de preenchimento aparecem no próprio campo (borda vermelha) e na barra de status, sem caixa de diálogo.
 Só há diálogo para confirmar algo que gasta rede/dados (instalar, modo online) ou ao fechar com trabalho rodando.
 """
+import html
 import os
 import sys
 import time
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QHeaderView, QListWidgetItem, Q
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from . import historico, baixador, duplicadas, legendador, renomear, tarefas
+from . import ambiente, historico, baixador, duplicadas, legendador, renomear, tarefas
 from .baixador import BaixadorErro
 from . import arquivos, icones
 from . import texto as txt
@@ -1558,6 +1559,14 @@ class Janela(PaginasDev, PaginasVoz, PaginasArrumar, PaginasExtra, QMainWindow):
         g2.layout().addRow(self.i_lg)
         bm.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         g2.layout().addRow(bm)
+        self.i_op = QLabel("")
+        self.i_op.setWordWrap(True)
+        self.i_op.setTextFormat(Qt.RichText)
+        g3 = QGroupBox("Outras ferramentas  (opcionais)")
+        l3 = QVBoxLayout(g3)
+        l3.addWidget(self.i_op)
+        self.i_op.setMinimumWidth(10)
+        self.i_op.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)         # texto comprido quebra de linha em vez de alargar a página
         nota = QLabel("A voz Kokoro (~120 MB) e a separação de falantes (~47 MB) baixam na primeira vez que você usar; o "
                       "programa avisa o tamanho e pede confirmação antes.")
         nota.setObjectName("dica")
@@ -1565,7 +1574,7 @@ class Janela(PaginasDev, PaginasVoz, PaginasArrumar, PaginasExtra, QMainWindow):
         topo = QHBoxLayout()
         topo.addStretch(1)
         topo.addWidget(self.b_verificar)
-        self.pilha.addWidget(Pagina("Instalação", "Nada é baixado sem você clicar e confirmar o tamanho.", topo, g0, g1, g2, nota, icone="instalar"))
+        self.pilha.addWidget(Pagina("Instalação", "Nada é baixado sem você clicar e confirmar o tamanho.", topo, g0, g1, g2, g3, nota, icone="instalar"))
 
     # ───────────── navegação, status, validação ─────────────
     def _ir(self, i):
@@ -1943,7 +1952,7 @@ class Janela(PaginasDev, PaginasVoz, PaginasArrumar, PaginasExtra, QMainWindow):
             return
         self._verificando, self._ja_verificou = True, True
         self.b_verificar.setEnabled(False)
-        for w in (self.i_pk, self.i_bx):
+        for w in (self.i_pk, self.i_bx, self.i_op):
             w.setText("Verificando…")
             w.setProperty("tipo", "")
             repolir(w)
@@ -1960,7 +1969,11 @@ class Janela(PaginasDev, PaginasVoz, PaginasArrumar, PaginasExtra, QMainWindow):
             except Exception as e:
                 bx = {"erro": str(e)}
             try:
-                self._ponte.pronto.emit({"legendador": leg, "baixador": bx})
+                amb = ambiente.verificar()
+            except Exception as e:
+                amb = [{"nome": "Verificação", "ok": False, "detalhe": f"erro: {e}", "usado_em": "", "resolver": ""}]
+            try:
+                self._ponte.pronto.emit({"legendador": leg, "baixador": bx, "ambiente": amb})
             except RuntimeError:              # janela já fechada
                 pass
         threading.Thread(target=trabalho, daemon=True).start()
@@ -1969,6 +1982,10 @@ class Janela(PaginasDev, PaginasVoz, PaginasArrumar, PaginasExtra, QMainWindow):
         self._verificando = False
         self.b_verificar.setEnabled(self.tarefa is None)
         lg, bx = est["legendador"], est["baixador"]
+        self.i_op.setText("<br>".join(
+            f"{'<span style=\"color:#6fe0ae\">✔</span>' if a['ok'] else '<span style=\"color:#ffb86b\">✖</span>'} <b>{html.escape(a['nome'])}</b> — {html.escape(a['detalhe'])}"
+            f" <span style=\"color:#9d97c9\">({html.escape(a['usado_em'])})</span>" + (f"<br>&nbsp;&nbsp;&nbsp;&nbsp;<i>{html.escape(a['resolver'])}</i>" if a["resolver"] else "")
+            for a in est.get("ambiente", [])) or "—")
         if "erro" in lg:
             falta_pk = [lg["erro"]]
         else:

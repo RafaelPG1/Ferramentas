@@ -154,3 +154,51 @@ def test_delete_apaga_e_modo_vale_para_a_selecionada():
     assert t.itens == [] and t.sel is None
     t.desfazer()
     assert len(t.itens) == 1                              # apagar também se desfaz
+
+
+def test_zoom_mantem_o_ponto_sob_o_mouse_e_limita():
+    t = _tela()
+    pt = QPoint(250, 120)
+    antes = t._para_imagem(pt)
+    t.zoom_em(pt, 4.0)
+    assert t.zoom == 4.0 and abs(t._para_imagem(pt).x() - antes.x()) <= 1 and abs(t._para_imagem(pt).y() - antes.y()) <= 1
+    t.zoom_em(pt, 1000)
+    assert t.zoom == 16.0
+    t.zoom_em(pt, 0.0001)
+    assert t.zoom == 1.0 and t.pan == QPoint(0, 0)                  # voltou a caber: centrada
+    t.zoom_em(pt, 3.0)
+    t.ajustar()
+    assert t.zoom == 1.0 and t.pan == QPoint(0, 0)
+
+
+def test_arrastar_com_botao_direito_move_a_imagem_e_nao_foge_da_tela():
+    t = _tela()
+    t.zoom_em(QPoint(200, 150), 4.0)
+    p0 = QPoint(t.pan)
+    QTest.mousePress(t, Qt.RightButton, Qt.NoModifier, QPoint(200, 150))
+    QTest.mouseMove(t, QPoint(230, 160))
+    QTest.mouseRelease(t, Qt.RightButton, Qt.NoModifier, QPoint(230, 160))
+    assert t.pan != p0 and t.itens == []                            # arrastou a imagem, não criou área
+    QTest.mousePress(t, Qt.RightButton, Qt.NoModifier, QPoint(200, 150))
+    QTest.mouseMove(t, QPoint(5000, 5000))
+    QTest.mouseRelease(t, Qt.RightButton, Qt.NoModifier, QPoint(5000, 5000))
+    e, off = t._escala()
+    assert off.x() <= 0 and off.y() <= 0                            # a borda da imagem nunca passa para dentro da tela
+
+
+def test_desenhar_com_zoom_cai_no_lugar_certo():
+    t = _tela()
+    t.zoom_em(QPoint(200, 150), 4.0)
+    alvo = QRect(60, 40, 30, 20)
+    rt = t._na_tela(alvo)
+    _arrastar(t, (rt.left(), rt.top()), (rt.right(), rt.bottom()))
+    r = t.itens[0][0]
+    assert abs(r.left() - 60) <= 1 and abs(r.top() - 40) <= 1 and abs(r.width() - 30) <= 2 and abs(r.height() - 20) <= 2
+
+
+def test_soltar_imagem_na_pagina_abre(jan, tmp_path):
+    jan.menu.setCurrentRow(42)
+    p = tmp_path / "print.png"
+    _img().save(str(p))
+    assert jan._extra_drop(42, [str(p)]) is True
+    assert jan.ct_tela.img is not None and jan.ct_origem == str(p)
